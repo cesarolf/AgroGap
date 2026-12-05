@@ -9,11 +9,11 @@ st.set_page_config(page_title="AgroGap · Análise do plantio", page_icon="🌱"
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 try:
     import cv2
-    from area import calcular_areas, comprimento_linha_px
-    from gaps import detectar_gaps, ordenar_plantas
-    from linhas import detectar_linhas, desenhar_resultado
-    from segmentacao import segmentar
-    from utils import redimensionar_imagem
+    from src.area import calcular_areas, comprimento_linha_px
+    from src.gaps import detectar_gaps, ordenar_plantas
+    from src.linhas import detectar_linhas, desenhar_resultado
+    from src.segmentacao import segmentar
+    from src.utils import redimensionar_imagem
 except ImportError as erro:
     st.error(f"Não foi possível carregar o programa de análise: {erro}. Confira a pasta src e as dependências.")
     st.stop()
@@ -147,21 +147,30 @@ if fotos:
             except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
                 st.warning(f"Não foi possível ler {arquivo.name}.")
 
-informar = st.checkbox("Informar a distância entre linhas para estimar a área em m²")
-distancia = None
-if informar:
-    distancia = st.number_input(
-        "Distância entre linhas (cm)", value=None, min_value=0.1, step=1.0,
-        placeholder="Ex.: 50", help="Use este valor apenas se valer para todas as fotos do lote.",
-    )
+ESPACAMENTO_REFERENCIA_CM = {
+    "Soja": 45,
+    "Milho": 50,
+    "Feijão-comum": 50,
+    "Girassol": 70,
+    "Sorgo granífero": 50,
+    "Outra / não sei": None,
+}
+cultura = st.selectbox("Qual é a cultura destas fotos?", list(ESPACAMENTO_REFERENCIA_CM),
+                       index=None, placeholder="Selecione a cultura do lote")
+distancia = ESPACAMENTO_REFERENCIA_CM.get(cultura)
+if distancia is not None:
+    st.caption(f"Para {cultura.lower()}, a estimativa usa {distancia} cm entre linhas. "
+               "O espaçamento real pode variar de um plantio para outro.")
+elif cultura is not None:
+    st.caption("Sem uma referência de escala, serão exibidas as falhas e o percentual do trecho analisado.")
 
-chave_lote = ("solo-v2", tuple(f.file_id for f in fotos), informar, distancia)
+chave_lote = ("cultura-v1", tuple(f.file_id for f in fotos), cultura)
 if st.session_state.get("chave_lote") != chave_lote:
     st.session_state.pop("resultados", None)
     st.session_state.chave_lote = chave_lote
 
 rotulo = f"Analisar {len(fotos)} fotos" if len(fotos) > 1 else "Analisar foto"
-if st.button(rotulo, type="primary", disabled=not validas or (informar and distancia is None)):
+if st.button(rotulo, type="primary", disabled=not validas or cultura is None):
     resultados = []
     progresso = st.progress(0)
     for indice, arquivo in enumerate(fotos, 1):
@@ -196,7 +205,7 @@ if "resultados" in st.session_state:
     else:
         st.write(f"{situacao(indice)} · {item['percentual']:.1f}% do trecho analisado")
         if item["area"] is not None:
-            st.write(f"Área estimada de falhas: {item['area']:.3f} m²")
+            st.write(f"Área de plantio associada às possíveis falhas (estimativa): {item['area']:.3f} m²")
 
     etapas = item["etapas"]
     if "Falhas" in etapas:
@@ -223,7 +232,7 @@ if "resultados" in st.session_state:
                 st.write("O percentual divide a soma dos comprimentos marcados pela soma dos comprimentos "
                          "das linhas, da primeira à última planta detectada de cada linha.")
                 if distancia is not None:
-                    st.write(f"Escala: {item['espacamento_px']:.1f} px correspondem a {distancia:g} cm. "
+                    st.write(f"Para {cultura.lower()}, assumimos que {item['espacamento_px']:.1f} px entre linhas representam {distancia:g} cm. "
                              "A área é o comprimento marcado convertido em metros vezes a distância entre linhas.")
         if "erro" in item:
             st.caption("A sequência termina na última etapa concluída.")
