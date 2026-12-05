@@ -1,4 +1,6 @@
 """
+linhas.py - Etapa B do AgroGap: linhas de plantio e plantas de cada linha.
+ 
 Pipeline:
     máscara de vegetação
       -> estimar a inclinação das linhas (variância do perfil de projeção)
@@ -43,7 +45,10 @@ from scipy.signal import find_peaks
 from segmentacao import segmentar
 from utils import plotar_paineis, redimensionar_imagem, salvar_imagem
  
-
+ 
+# --------------------------------------------------------------------------- #
+# Rotação
+# --------------------------------------------------------------------------- #
 def rotacionar_expandido(img, angulo, interpolacao=cv2.INTER_LINEAR):
     """
     Rotaciona a imagem em torno do centro, aumentando o canvas para que nenhum
@@ -68,6 +73,9 @@ def rotacionar_expandido(img, angulo, interpolacao=cv2.INTER_LINEAR):
     return rotacionada, M
  
  
+# --------------------------------------------------------------------------- #
+# Passo 7: inclinação das linhas
+# --------------------------------------------------------------------------- #
 def _pontuacao_alinhamento(mascara_quadrada, angulo):
     """
     Rotaciona e mede a variância da soma de pixels por coluna.
@@ -119,7 +127,10 @@ def estimar_angulo(mascara, passo_grosso=2.0, passo_fino=0.25, largura_busca=400
         melhor += 180
     return melhor
  
-
+ 
+# --------------------------------------------------------------------------- #
+# Passo 9: posição das linhas
+# --------------------------------------------------------------------------- #
 def estimar_espacamento(perfil, lag_min=5):
     """
     Estima o espaçamento aproximado entre linhas (em pixels) pela autocorrelação
@@ -171,7 +182,10 @@ def localizar_linhas(mascara_alinhada, espacamento_px=None, prominencia_frac=0.0
     espacamento_medido = float(np.median(np.diff(picos)))
     return picos.astype(float), espacamento_medido, suave
  
-
+ 
+# --------------------------------------------------------------------------- #
+# Passo 10: plantas por linha
+# --------------------------------------------------------------------------- #
 def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
                      tolerancia_frac=0.3, fator_fusao=2.0):
     """
@@ -227,7 +241,10 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
         })
     return linhas
  
-
+ 
+# --------------------------------------------------------------------------- #
+# Função principal da etapa B
+# --------------------------------------------------------------------------- #
 def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0.3,
                     fator_fusao=2.0, prominencia_frac=0.08):
     """
@@ -261,7 +278,10 @@ def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0
         "linhas": linhas,
     }
  
-
+ 
+# --------------------------------------------------------------------------- #
+# Passo 11: visualização
+# --------------------------------------------------------------------------- #
 _CORES = [(0, 0, 255), (255, 0, 0), (0, 200, 255), (255, 0, 255), (0, 200, 0), (255, 128, 0)]
  
  
@@ -339,3 +359,4 @@ if __name__ == "__main__":
         mostrar=True,
     )
     salvar_imagem(original_desenhada, "resultados/linhas_detectadas.png")
+ 
