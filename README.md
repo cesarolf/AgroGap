@@ -207,16 +207,9 @@ O critério de gap foi definido a partir dessa análise: todos os vazios marcado
 
 ---
 
-## Dados e referências
-
-- **Imagens:** [PREENCHER: origem das fotos originais (fonte, autor, licença) e como foram gerados os gaps artificiais].
-- Referências usadas: documentação do [OpenCV](https://docs.opencv.org/) e do [SciPy](https://docs.scipy.org/); índice Excess Green (ExG) para segmentação de vegetação em imagens RGB; método de Otsu para limiarização.
-
----
-
 ## Autores
 
 - César Oliveira
 - Eduarda Campos
 
-Vídeo de apresentação: [PREENCHER: link ou caminho em `apresentacao/`]
+Vídeo de apresentação: (https://drive.google.com/file/d/1iMDAe6V7X3L5779osz6BNEa-l9jprBn6/view?usp=drive_link)
