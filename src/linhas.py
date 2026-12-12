@@ -18,12 +18,9 @@ CONTRATO DE SAÍDA (usado pelo gaps.py), retornado por detectar_linhas():
       "linhas": [
         {
           "id": int,
-          "angulo": float,              # mesmo ângulo global
           "pos_perp": float,            # posição x da linha na imagem alinhada
           "centroides": [(x, y), ...],  # plantas ordenadas ao longo da linha (y crescente)
-          "areas": [float, ...],        # área em pixels de cada planta
           "intervalos": [(y_ini, y_fim), ...],  # extensão de cada planta ao longo da linha
-          "fusao": [bool, ...],         # True = componente muito grande (provável planta fundida)
           "limites_y": (y_min, y_max),  # trecho da linha que está dentro da foto
         }, ...
       ]
@@ -32,18 +29,12 @@ CONTRATO DE SAÍDA (usado pelo gaps.py), retornado por detectar_linhas():
 Todas as coordenadas do contrato estão no espaço da imagem ALINHADA. A rotação
 preserva distâncias, então distâncias entre centroides valem tanto aqui quanto
 na imagem original.
- 
-Executar a partir da raiz do projeto:
-    python src/linhas.py
 """
  
 import cv2
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
- 
-from segmentacao import segmentar
-from utils import plotar_paineis, redimensionar_imagem, salvar_imagem
  
  
 # --------------------------------------------------------------------------- #
@@ -160,7 +151,7 @@ def localizar_linhas(mascara_alinhada, espacamento_px=None, prominencia_frac=0.0
     """
     Acha a posição x de cada linha de plantio na máscara alinhada.
  
-    Retorna (posicoes_x, espacamento_px, perfil_suavizado).
+    Retorna (posicoes_x, espacamento_px).
     Se espacamento_px for None, ele é estimado automaticamente.
     """
     perfil = (mascara_alinhada > 0).sum(axis=0).astype(float)
@@ -180,21 +171,20 @@ def localizar_linhas(mascara_alinhada, espacamento_px=None, prominencia_frac=0.0
         raise ValueError("Menos de 2 linhas detectadas. Verifique a máscara ou os parâmetros.")
  
     espacamento_medido = float(np.median(np.diff(picos)))
-    return picos.astype(float), espacamento_medido, suave
+    return picos.astype(float), espacamento_medido
  
  
 # --------------------------------------------------------------------------- #
 # Passo 10: plantas por linha
 # --------------------------------------------------------------------------- #
 def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
-                     tolerancia_frac=0.3, fator_fusao=2.0):
+                     tolerancia_frac=0.3):
     """
     Extrai as plantas (componentes conectados) e associa cada uma à linha mais
     próxima. Descarta componentes a mais de `tolerancia_frac * espaçamento` de
     qualquer linha (provável mato ou ruído).
  
-    Componentes com área > fator_fusao * mediana são marcados com fusao=True:
-    plantas que se tocam viram um único componente e não são separadas aqui.
+    Plantas que se tocam viram um único componente e não são separadas aqui.
     """
     n, _, stats, centroides = cv2.connectedComponentsWithStats(mascara_alinhada, connectivity=8)
  
@@ -210,12 +200,8 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
         altura = float(stats[i, cv2.CC_STAT_HEIGHT])
         por_linha[k].append({
             "centroide": (float(cx), float(cy)),
-            "area": float(stats[i, cv2.CC_STAT_AREA]),
             "intervalo": (top, top + altura),
         })
- 
-    todas_areas = [p["area"] for linha in por_linha for p in linha]
-    mediana_area = float(np.median(todas_areas)) if todas_areas else 0.0
  
     altura_img = mascara_valida.shape[0]
     linhas = []
@@ -234,9 +220,7 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
             "id": k,
             "pos_perp": pos,
             "centroides": [p["centroide"] for p in plantas],
-            "areas": [p["area"] for p in plantas],
             "intervalos": [p["intervalo"] for p in plantas],
-            "fusao": [bool(mediana_area and p["area"] > fator_fusao * mediana_area) for p in plantas],
             "limites_y": limites,
         })
     return linhas
@@ -246,7 +230,7 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
 # Função principal da etapa B
 # --------------------------------------------------------------------------- #
 def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0.3,
-                    fator_fusao=2.0, prominencia_frac=0.08):
+                    prominencia_frac=0.08):
     """
     Executa a etapa B completa e devolve o dicionário descrito no topo do arquivo.
  
@@ -263,11 +247,8 @@ def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0
     cheia = np.full(mascara.shape[:2], 255, np.uint8)
     valida, _ = rotacionar_expandido(cheia, angulo, cv2.INTER_NEAREST)
  
-    posicoes, espacamento, _ = localizar_linhas(mascara_al, espacamento_px, prominencia_frac)
-    linhas = associar_plantas(mascara_al, valida, posicoes, espacamento,
-                              tolerancia_frac, fator_fusao)
-    for linha in linhas:
-        linha["angulo"] = float(angulo)
+    posicoes, espacamento = localizar_linhas(mascara_al, espacamento_px, prominencia_frac)
+    linhas = associar_plantas(mascara_al, valida, posicoes, espacamento, tolerancia_frac)
  
     return {
         "angulo": float(angulo),
@@ -285,27 +266,15 @@ def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0
 _CORES = [(0, 0, 255), (255, 0, 0), (0, 200, 255), (255, 0, 255), (0, 200, 0), (255, 128, 0)]
  
  
-def desenhar_resultado(img, resultado, espaco_original=True, numerar=True):
+def desenhar_resultado(img, resultado, numerar=True):
     """
-    Desenha linhas e centroides das plantas sobre a imagem.
- 
-    espaco_original=True: devolve a foto original com o desenho (usa a matriz
-                          inversa para voltar as coordenadas).
-    espaco_original=False: devolve a foto rotacionada (alinhada) com o desenho.
+    Desenha linhas e centroides das plantas sobre a foto original (as coordenadas
+    do resultado estão no espaço alinhado; a matriz inversa da rotação as traz de volta).
     """
-    M = resultado["matriz_rotacao"]
-    h_al, w_al = resultado["mascara_alinhada"].shape[:2]
- 
-    if espaco_original:
-        base = img.copy()
-        T = cv2.invertAffineTransform(M)
-    else:
-        base = cv2.warpAffine(img, M, (w_al, h_al))
-        T = None
+    base = img.copy()
+    T = cv2.invertAffineTransform(resultado["matriz_rotacao"])
  
     def mapear(x, y):
-        if T is None:
-            return int(round(x)), int(round(y))
         px, py = T @ np.array([x, y, 1.0])
         return int(round(px)), int(round(py))
  
@@ -324,39 +293,4 @@ def desenhar_resultado(img, resultado, espaco_original=True, numerar=True):
                             cv2.FONT_HERSHEY_SIMPLEX, 0.4, cor, 1)
     return base
  
- 
-if __name__ == "__main__":
-    # Por enquanto, escolhe-se a imagem manualmente aqui.
-    imagem = "dados/foto.jpeg"
-    img = cv2.imread(imagem)
- 
-    if img is None:
-        raise FileNotFoundError(f"Não foi possível ler a imagem: {imagem}")
- 
-    img, _ = redimensionar_imagem(img, largura_max=1600)
- 
-    # Etapa A -> máscara de vegetação
-    mascara = segmentar(img)
- 
-    # Etapa B -> linhas e plantas
-    resultado = detectar_linhas(mascara)
- 
-    print(f"Ângulo de alinhamento: {resultado['angulo']:.2f}°")
-    print(f"Espaçamento entre linhas: {resultado['espacamento_linhas_px']:.1f} px")
-    print(f"Linhas detectadas: {len(resultado['linhas'])}")
-    for linha in resultado["linhas"]:
-        n_fusao = sum(linha["fusao"])
-        print(f"  L{linha['id']}: {len(linha['centroides'])} plantas "
-              f"({n_fusao} possíveis fusões), x = {linha['pos_perp']:.1f}")
- 
-    original_desenhada = desenhar_resultado(img, resultado, espaco_original=True)
-    alinhada_desenhada = desenhar_resultado(img, resultado, espaco_original=False)
- 
-    plotar_paineis(
-        [original_desenhada, alinhada_desenhada, resultado["mascara_alinhada"]],
-        ["Linhas na imagem original", "Imagem alinhada", "Máscara alinhada"],
-        caminho_saida="resultados/linhas_painel.png",
-        mostrar=True,
-    )
-    salvar_imagem(original_desenhada, "resultados/linhas_detectadas.png")
  
