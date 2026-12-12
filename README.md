@@ -242,7 +242,7 @@ As informações principais também são exibidas no terminal durante a execuç�
 
 A imagem abaixo mostra um exemplo de saída do AgroGap. Os trechos destacados em vermelho representam os espaços classificados pelo sistema como possíveis falhas de plantio.
 
-![Exemplo de resultado do AgroGap](resultados/exemplo_gaps.png)
+![Exemplo de resultado do AgroGap](resultados/gaps_originais__DSC02058_gaps.png)
 
 ## Limitações
 
