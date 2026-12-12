@@ -83,8 +83,8 @@ def detectar_gaps_por_vazio(linhas, k_vazio=2.0, largura_ref=None):
         desconto = vazio_normal if borda is None else vazio_normal / 2
         gaps.append({"linha": i, "p_ini": (x, float(ini)), "p_fim": (x, float(fim)),
                      "comprimento_px": float(max(0.0, comp - desconto)), "borda": borda})
-    return gaps"""
-gaps.py - Detecção de falhas de plantio (gaps) ao longo das linhas.
+    return gaps
+         """gaps.py - Detecção de falhas de plantio (gaps) ao longo das linhas.
  
 Critério: mede-se o espaço LIVRE entre as bordas de plantas vizinhas da mesma
 linha, e entre a margem da foto e a primeira/última planta. É gap quando esse
