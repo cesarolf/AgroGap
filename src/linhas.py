@@ -37,9 +37,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
  
  
-# --------------------------------------------------------------------------- #
-# Rotação
-# --------------------------------------------------------------------------- #
+
 def rotacionar_expandido(img, angulo, interpolacao=cv2.INTER_LINEAR):
     """
     Rotaciona a imagem em torno do centro, aumentando o canvas para que nenhum
@@ -56,17 +54,13 @@ def rotacionar_expandido(img, angulo, interpolacao=cv2.INTER_LINEAR):
     novo_w = int(np.ceil(h * sin + w * cos))
     novo_h = int(np.ceil(h * cos + w * sin))
  
-    # Ajusta a translação para o conteúdo ficar centralizado no novo canvas
     M[0, 2] += novo_w / 2 - cx
     M[1, 2] += novo_h / 2 - cy
  
     rotacionada = cv2.warpAffine(img, M, (novo_w, novo_h), flags=interpolacao)
     return rotacionada, M
  
- 
-# --------------------------------------------------------------------------- #
-# Passo 7: inclinação das linhas
-# --------------------------------------------------------------------------- #
+
 def _pontuacao_alinhamento(mascara_quadrada, angulo):
     """
     Rotaciona e mede a variância da soma de pixels por coluna.
@@ -93,25 +87,21 @@ def estimar_angulo(mascara, passo_grosso=2.0, passo_fino=0.25, largura_busca=400
     pequena = cv2.resize(mascara, None, fx=escala, fy=escala, interpolation=cv2.INTER_AREA)
     pequena = pequena.astype(np.float32) / 255.0
  
-    # Canvas quadrado grande o bastante para qualquer rotação (mesmo tamanho para
-    # todos os ângulos, senão a variância não seria comparável)
+
     ph, pw = pequena.shape
     lado = int(np.ceil(np.hypot(ph, pw)))
     quadrada = np.zeros((lado, lado), np.float32)
     y0, x0 = (lado - ph) // 2, (lado - pw) // 2
     quadrada[y0:y0 + ph, x0:x0 + pw] = pequena
  
-    # Fase grossa
     angulos = np.arange(-90, 90, passo_grosso)
     notas = [_pontuacao_alinhamento(quadrada, a) for a in angulos]
     melhor = float(angulos[int(np.argmax(notas))])
  
-    # Fase fina em torno do melhor ângulo
     angulos_f = np.arange(melhor - passo_grosso, melhor + passo_grosso + passo_fino, passo_fino)
     notas_f = [_pontuacao_alinhamento(quadrada, a) for a in angulos_f]
     melhor = float(angulos_f[int(np.argmax(notas_f))])
  
-    # Normaliza para o intervalo (-90, 90]
     if melhor > 90:
         melhor -= 180
     elif melhor <= -90:
@@ -119,9 +109,6 @@ def estimar_angulo(mascara, passo_grosso=2.0, passo_fino=0.25, largura_busca=400
     return melhor
  
  
-# --------------------------------------------------------------------------- #
-# Passo 9: posição das linhas
-# --------------------------------------------------------------------------- #
 def estimar_espacamento(perfil, lag_min=5):
     """
     Estima o espaçamento aproximado entre linhas (em pixels) pela autocorrelação
@@ -172,11 +159,7 @@ def localizar_linhas(mascara_alinhada, espacamento_px=None, prominencia_frac=0.0
  
     espacamento_medido = float(np.median(np.diff(picos)))
     return picos.astype(float), espacamento_medido
- 
- 
-# --------------------------------------------------------------------------- #
-# Passo 10: plantas por linha
-# --------------------------------------------------------------------------- #
+
 def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
                      tolerancia_frac=0.3):
     """
@@ -191,7 +174,7 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
     tolerancia = tolerancia_frac * espacamento_px
     por_linha = [[] for _ in posicoes]
  
-    for i in range(1, n):  # 0 é o fundo
+    for i in range(1, n):  
         cx, cy = centroides[i]
         k = int(np.argmin(np.abs(posicoes - cx)))
         if abs(posicoes[k] - cx) > tolerancia:
@@ -206,12 +189,10 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
     altura_img = mascara_valida.shape[0]
     linhas = []
     for k, plantas in enumerate(por_linha):
-        plantas.sort(key=lambda p: p["centroide"][1])  # ordena ao longo da linha
+        plantas.sort(key=lambda p: p["centroide"][1]) 
  
-        # Refina a posição da linha pela mediana dos x das plantas associadas
         pos = float(np.median([p["centroide"][0] for p in plantas])) if plantas else float(posicoes[k])
  
-        # Trecho da linha que está dentro da foto (fora dos cantos pretos da rotação)
         col = int(np.clip(round(pos), 0, mascara_valida.shape[1] - 1))
         ys = np.where(mascara_valida[:, col] > 0)[0]
         limites = (float(ys.min()), float(ys.max())) if len(ys) else (0.0, float(altura_img - 1))
@@ -224,11 +205,8 @@ def associar_plantas(mascara_alinhada, mascara_valida, posicoes, espacamento_px,
             "limites_y": limites,
         })
     return linhas
- 
- 
-# --------------------------------------------------------------------------- #
-# Função principal da etapa B
-# --------------------------------------------------------------------------- #
+
+
 def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0.3,
                     prominencia_frac=0.08):
     """
@@ -240,9 +218,8 @@ def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0
     if angulo is None:
         angulo = estimar_angulo(mascara)
  
-    # Alinha a máscara (e uma "máscara de validade" para saber onde há foto real)
     mascara_al, M = rotacionar_expandido(mascara, angulo, cv2.INTER_LINEAR)
-    mascara_al = ((mascara_al > 127) * 255).astype(np.uint8)  # volta a ser binária
+    mascara_al = ((mascara_al > 127) * 255).astype(np.uint8)  
  
     cheia = np.full(mascara.shape[:2], 255, np.uint8)
     valida, _ = rotacionar_expandido(cheia, angulo, cv2.INTER_NEAREST)
@@ -258,11 +235,8 @@ def detectar_linhas(mascara, angulo=None, espacamento_px=None, tolerancia_frac=0
         "espacamento_linhas_px": float(espacamento),
         "linhas": linhas,
     }
- 
- 
-# --------------------------------------------------------------------------- #
-# Passo 11: visualização
-# --------------------------------------------------------------------------- #
+
+
 _CORES = [(0, 0, 255), (255, 0, 0), (0, 200, 255), (255, 0, 255), (0, 200, 0), (255, 128, 0)]
  
  
