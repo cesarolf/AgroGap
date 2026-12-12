@@ -22,15 +22,14 @@ def calcular_exg(img):
     Retorna uma imagem uint8 (0-255) com o ExG normalizado.
     """
     img_f = img.astype(np.float32)
-    b, g, r = cv2.split(img_f)  # OpenCV usa BGR
+    b, g, r = cv2.split(img_f)  
  
     soma = b + g + r
-    soma[soma == 0] = 1  # evita divisão por zero em pixels totalmente pretos
+    soma[soma == 0] = 1  
  
     r_n, g_n, b_n = r / soma, g / soma, b / soma
     exg = 2 * g_n - r_n - b_n
  
-    # Escala o resultado para 0-255 para poder aplicar limiarização
     exg_norm = cv2.normalize(exg, None, 0, 255, cv2.NORM_MINMAX)
     return exg_norm.astype(np.uint8)
  
@@ -61,7 +60,7 @@ def remover_componentes_pequenos(mascara, area_min, fracao_mediana=0.0):
         não viram centroides falsos. Use fracao_mediana=0 para desligar.
     """
     n, rotulos, stats, _ = cv2.connectedComponentsWithStats(mascara, connectivity=8)
-    areas = stats[1:, cv2.CC_STAT_AREA]  # o rótulo 0 é o fundo
+    areas = stats[1:, cv2.CC_STAT_AREA]
     if len(areas) == 0:
         return mascara
  
