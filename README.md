@@ -1,12 +1,10 @@
 # AgroGap
 
-Detecção de falhas de plantio em fotos aéreas de lavouras, com Visão Computacional clássica.
+Detecção de falhas de plantio em imagens aéreas de lavouras usando técnicas clássicas de Visão Computacional.
 
-Trabalho final da disciplina de Visão Computacional. O sistema recebe uma foto de uma lavoura vista de cima, identifica as plantas e as linhas de plantio, localiza os **gaps** (trechos de linha onde deveria haver plantas e não há) e calcula a **área perdida** por essas falhas.
+O AgroGap recebe uma imagem de uma lavoura vista de cima, identifica a vegetação e as linhas de plantio, procura espaços vazios que podem indicar falhas e estima a área afetada. O projeto foi desenvolvido como trabalho final da disciplina de Visão Computacional.
 
-> O AgroGap **não** identifica a causa das falhas (compactação do solo, doenças, falha na semente, profundidade da semeadora etc.). O objetivo é apenas localizar onde o plantio falhou e quantificar a área afetada.
-
----
+> O sistema localiza possíveis falhas de plantio, mas não identifica suas causas, como doenças, compactação do solo, problemas na semeadura ou na germinação.
 
 ## Sumário
 
@@ -15,54 +13,83 @@ Trabalho final da disciplina de Visão Computacional. O sistema recebe uma foto 
 3. [Instalação](#instalação)
 4. [Como executar](#como-executar)
 5. [Saídas](#saídas)
-6. [Resultados](#resultados)
+6. [Exemplo de resultado](#exemplo-de-resultado)
 7. [Limitações](#limitações)
 8. [Melhorias futuras](#melhorias-futuras)
-9. [Dados e referências](#dados-e-referências)
-10. [Autoras](#autoras)
+9. [Autores e apresentação](#autores-e-apresentação)
 
 ---
 
 ## Como funciona
 
-Todo o processamento usa técnicas clássicas (sem redes neurais), com OpenCV, NumPy e SciPy.
+O AgroGap utiliza processamento clássico de imagens, sem redes neurais. O fluxo principal é:
 
+```text
+Imagem
+  |
+  v
+Segmentação da vegetação
+  |
+  v
+Alinhamento e identificação das linhas de plantio
+  |
+  v
+Associação dos componentes às linhas
+  |
+  v
+Detecção dos espaços vazios (gaps)
+  |
+  v
+Estimativa das áreas e da porcentagem perdida
 ```
-foto  ->  segmentação  ->  linhas de plantio  ->  gaps  ->  áreas
-          (src/segmentacao.py)  (src/linhas.py)  (src/gaps.py)  (src/area.py)
-```
 
-### 1. Segmentação da vegetação (`src/segmentacao.py`)
+### 1. Segmentação da vegetação — `src/segmentacao.py`
 
-- **Índice ExG (Excess Green):** `ExG = 2g − r − b`, calculado sobre os canais normalizados (cada canal dividido pela soma R+G+B). A normalização reduz a influência da iluminação. Plantas têm ExG alto; solo, baixo.
-- **Limiarização de Otsu:** depois de um blur gaussiano 5×5, o método de Otsu escolhe sozinho o limiar que separa vegetação e solo pelo histograma.
-- **Limpeza morfológica:** abertura (remove ruído), fechamento (preenche buracos nas plantas) e remoção de componentes pequenos, tanto por área mínima absoluta quanto por fração da mediana das áreas.
+A segmentação transforma a imagem em uma máscara binária que destaca regiões com características de vegetação.
 
-Resultado: uma máscara binária (255 = vegetação).
+- **Índice ExG (Excess Green):** calcula `ExG = 2g - r - b` a partir dos canais RGB normalizados pela soma dos três canais.
+- **Limiarização de Otsu:** aplica um desfoque gaussiano e utiliza o método de Otsu para definir automaticamente um limiar entre vegetação e fundo.
+- **Limpeza da máscara:** utiliza abertura e fechamento morfológicos e remove componentes pequenos com base em uma área mínima e em uma fração da mediana das áreas dos componentes.
 
-### 2. Linhas de plantio e plantas (`src/linhas.py`)
+O resultado é uma máscara binária usada nas etapas seguintes.
 
-- **Inclinação das linhas:** a máscara é rotacionada em vários ângulos (busca grossa e depois fina); o ângulo escolhido é o de maior variância da soma de pixels por coluna, que é quando as linhas ficam alinhadas na vertical.
-- **Alinhamento:** a imagem é rotacionada com o canvas ampliado, para não cortar plantas nas bordas.
-- **Posição das linhas:** o espaçamento aproximado é estimado pela autocorrelação do perfil de projeção; os picos do perfil suavizado (`scipy.signal.find_peaks`) dão a posição de cada linha.
-- **Plantas por linha:** componentes conectados (`cv2.connectedComponentsWithStats`) são associados à linha mais próxima. Componentes longe de qualquer linha (provável mato) são descartados, e componentes muito grandes são marcados como possível fusão de plantas.
+### 2. Alinhamento e identificação das linhas — `src/linhas.py`
 
-### 3. Detecção de gaps (`src/gaps.py`)
+A etapa procura a orientação predominante das linhas de plantio e identifica suas posições.
 
-Mede-se o **espaço livre entre as bordas** de plantas vizinhas na mesma linha, e entre a margem da foto e a primeira/última planta. Há gap quando esse espaço é maior ou igual a `k` vezes a largura típica de uma planta (padrão `k = 2,0`, ou seja, cabem pelo menos duas plantas).
+- **Estimativa da inclinação:** testa diferentes ângulos em uma busca inicial mais ampla e, depois, refina a busca em torno do melhor resultado. A escolha considera a variância da soma de pixels por coluna.
+- **Rotação da imagem:** amplia o canvas durante a rotação para reduzir o corte de regiões nas bordas.
+- **Estimativa do espaçamento:** utiliza a autocorrelação do perfil de projeção da máscara para estimar a distância entre linhas.
+- **Localização das linhas:** suaviza o perfil e procura picos para determinar as posições das linhas.
+- **Associação dos componentes:** identifica componentes conectados na máscara e associa cada um à linha mais próxima, desde que esteja dentro de uma distância limite.
 
-Esse critério foi preferido ao da distância entre centroides porque plantas que nascem em pares ou grupos reduzem a mediana das distâncias e escondem falhas reais. A função `detectar_gaps()` (critério antigo, por centroides) continua no arquivo para comparação.
+Os componentes conectados são utilizados como aproximações de plantas. Portanto, o sistema não garante que cada componente corresponda a uma planta individual. Plantas que se tocam podem formar um único componente.
 
-### 4. Área perdida (`src/area.py`)
+### 3. Detecção de gaps — `src/gaps.py`
 
-- **Escala pixel → metro:** o espaçamento entre linhas detectado (em pixels) é comparado ao espaçamento real da cultura (soja ≈ 0,45–0,50 m, milho ≈ 0,45–0,90 m): `px_por_m = espaçamento_px / espaçamento_m`. Assume foto vista de cima.
-- **Área de um gap** = comprimento do gap × espaçamento entre linhas. Do comprimento é descontado o vazio "normal" entre plantas vizinhas, para não contar o espaço natural ao lado de uma planta faltando.
-- **Área cultivada** = soma dos comprimentos das linhas (de margem a margem da foto) × espaçamento entre linhas.
-- **% perdido** = área dos gaps ÷ área cultivada.
+A detecção considera o espaço livre entre as bordas dos componentes associados a uma mesma linha, além dos espaços entre as margens da imagem e os componentes mais próximos das extremidades.
 
-### Interface (`app.py`)
+Um espaço é classificado como possível gap quando seu comprimento atinge pelo menos `k_vazio` vezes a largura típica de uma planta. O valor padrão é `2.0`.
 
-A interface em Streamlit chama o **mesmo pipeline** da linha de comando (`processar()` em `src/main.py`, com `k = 2,0`), então os dois modos dão o mesmo resultado para a mesma foto. Além do resultado, ela mostra cada etapa do processamento na seção "Como foi calculado": ExG, máscara de Otsu, máscara limpa, máscara alinhada, linhas e plantas, e falhas. Sem a cultura (escala desconhecida), exibe apenas a porcentagem de área cultivada, que não depende da escala.
+A largura típica é estimada a partir dos intervalos identificados nas linhas. Esse critério considera o espaço livre entre componentes, em vez de utilizar somente a distância entre centroides. O arquivo também mantém uma função com o critério anterior baseado em centroides, para comparação.
+
+### 4. Estimativa da área — `src/area.py`
+
+A estimativa utiliza o espaçamento entre linhas detectado em pixels e o espaçamento real informado em metros para obter uma escala aproximada de pixels por metro.
+
+- **Área de cada gap:** considera o comprimento atribuído ao espaço detectado e o espaçamento entre linhas.
+- **Área cultivada:** estima a área a partir dos comprimentos das linhas identificadas e do espaçamento entre elas.
+- **Porcentagem perdida:** corresponde à razão entre a área estimada dos gaps e a área cultivada estimada.
+
+A conversão para metros quadrados depende do espaçamento real informado e da hipótese de que a imagem foi capturada aproximadamente na vertical. Os valores de área devem ser interpretados como estimativas.
+
+### Interface — `app.py`
+
+O projeto também oferece uma interface feita com Streamlit. Ela permite enviar imagens e selecionar uma cultura para utilizar um espaçamento de referência entre linhas. As opções disponíveis incluem soja, milho, feijão-comum, girassol, sorgo granífero e uma opção para outra cultura ou espaçamento desconhecido.
+
+A interface utiliza a função `processar()` de `src/main.py` e apresenta as etapas intermediárias do processamento, como a imagem original, o ExG, a máscara de Otsu, a máscara limpa, a máscara alinhada, as linhas identificadas e o resultado com os gaps.
+
+Quando o espaçamento real não é conhecido, a interface apresenta a porcentagem estimada, sem exibir a conversão de área para metros quadrados.
 
 ---
 
@@ -72,144 +99,175 @@ A interface em Streamlit chama o **mesmo pipeline** da linha de comando (`proces
 AgroGap/
 ├── README.md
 ├── requirements.txt
-├── app.py                  # interface web (Streamlit), usa o pipeline de src/main.py
+├── app.py
 ├── src/
-│   ├── main.py             # pipeline completo (linha de comando e função processar())
-│   ├── segmentacao.py      # ExG + Otsu + morfologia
-│   ├── linhas.py           # inclinação, linhas de plantio e plantas
-│   ├── gaps.py             # detecção de gaps
-│   ├── area.py             # conversão para metros e área perdida
-│   └── utils.py            # funções auxiliares (redimensionar, salvar, plotar)
-├── dados/                  # imagens de entrada (originais e com gaps artificiais)
-├── resultados/             # saídas geradas pela aplicação
-└── apresentacao/
-    └── link_ou_arquivo_do_video
+│   ├── main.py
+│   ├── segmentacao.py
+│   ├── linhas.py
+│   ├── gaps.py
+│   ├── area.py
+│   └── utils.py
+├── dados/
+└── resultados/
 ```
 
----
+- `app.py`: interface web em Streamlit.
+- `src/main.py`: organiza o pipeline e disponibiliza a função `processar()`, além da execução pela linha de comando.
+- `src/segmentacao.py`: cálculo do ExG, limiarização e limpeza da máscara.
+- `src/linhas.py`: alinhamento da imagem, identificação das linhas e associação dos componentes.
+- `src/gaps.py`: identificação dos espaços vazios que podem representar falhas.
+- `src/area.py`: cálculo das estimativas de área.
+- `src/utils.py`: funções auxiliares para diretórios, redimensionamento, conversão de cores, salvamento e montagem de painéis.
+- `dados/`: imagens utilizadas como entrada.
+- `resultados/`: arquivos gerados durante o processamento.
 
 ## Instalação
 
-Requer Python 3.10 ou superior.
+Requisitos:
+
+- Python 3.10 ou superior.
+- As bibliotecas listadas em `requirements.txt`:
+  - `opencv-python`
+  - `numpy`
+  - `scipy`
+  - `matplotlib`
+  - `pillow`
+  - `streamlit`
+
+Clone o repositório:
 
 ```bash
-# 1. Clonar o repositório
-git clone <https://github.com/cesarolf/AgroGap>
+git clone https://github.com/cesarolf/AgroGap.git
 cd AgroGap
+```
 
-# 2. Criar e ativar um ambiente virtual
+Crie e ative um ambiente virtual:
+
+```bash
 python -m venv venv
-# Windows (PowerShell):
-.\venv\Scripts\Activate.ps1
-# Linux / macOS:
-source venv/bin/activate
+```
 
-# 3. Instalar as dependências
+No Windows (PowerShell):
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+No Linux ou macOS:
+
+```bash
+source venv/bin/activate
+```
+
+Instale as dependências:
+
+```bash
 pip install -r requirements.txt
 ```
 
-Bibliotecas usadas: `opencv-python`, `numpy`, `scipy`, `matplotlib`, `pillow` e `streamlit` (interface).
+No PowerShell, caso a ativação do ambiente seja bloqueada pela política de execução, pode ser necessário executar:
 
-> No PowerShell, se a ativação do ambiente for bloqueada, rode uma vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-
----
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
 
 ## Como executar
 
 ### Interface web
 
+Na raiz do projeto, execute:
+
 ```bash
 streamlit run app.py
 ```
 
-Selecione as fotos, escolha a cultura (define o espaçamento entre linhas de referência) e clique em **Analisar**. A interface mostra as falhas encontradas, a porcentagem da área cultivada, a área estimada e, em "Como foi calculado", cada etapa do processamento.
+Depois, abra o endereço indicado pelo Streamlit no navegador, envie uma ou mais imagens e selecione a cultura correspondente. A escolha da cultura fornece o espaçamento de referência utilizado na estimativa da escala e das áreas.
 
 ### Linha de comando
 
+Para processar todas as imagens encontradas em `dados/`, incluindo subpastas:
+
 ```bash
-python src/main.py                              # todas as imagens de dados/ (inclusive subpastas)
-python src/main.py dados/foto.jpeg              # uma imagem
-python src/main.py dados/gaps_originais         # uma pasta
-python src/main.py "dados/pasta/foto 1.png"     # nomes com espaço: use aspas
-python src/main.py --espacamento 0.45           # espaçamento real entre linhas, em metros
+python src/main.py
 ```
 
-| Opção | Padrão | O que faz |
-|---|---|---|
-| `--espacamento` | `0.5` | Espaçamento real entre linhas (m). Define a escala pixel → metro. |
-| `--k-vazio` | `2.0` | É gap se o espaço livre ≥ K × largura da planta. Menor = mais sensível. |
-| `--abertura` | `5` | Kernel (ímpar) da abertura morfológica. Maior = limpeza mais forte. |
-| `--area-min` | `60` | Área mínima (px) de um componente para ser considerado planta. |
-| `--fracao-min` | `0.3` | Descarta componentes menores que essa fração da mediana das áreas. |
-| `--mostrar` | desligado | Abre uma janela com o painel de cada imagem. |
+Para processar uma imagem específica:
 
-Se a estimativa de `--espacamento` estiver errada, a porcentagem perdida continua correta, mas os valores em m² mudam.
+```bash
+python src/main.py dados/foto.jpeg
+```
 
----
+Para processar uma pasta:
+
+```bash
+python src/main.py dados/gaps_originais
+```
+
+Se o caminho tiver espaços, utilize aspas:
+
+```bash
+python src/main.py "dados/pasta/foto 1.png"
+```
+
+Também é possível informar o espaçamento real entre linhas:
+
+```bash
+python src/main.py --espacamento 0.45
+```
+
+### Parâmetros disponíveis
+
+| Parâmetro | Padrão | Descrição |
+|---|---:|---|
+| `--espacamento` | `0.5` | Espaçamento real entre linhas, em metros, utilizado na conversão de pixels para metros. |
+| `--k-vazio` | `2.0` | Fator aplicado à largura típica da planta para classificar um espaço vazio como possível gap. |
+| `--abertura` | `5` | Tamanho do kernel da abertura morfológica. |
+| `--area-min` | `60` | Área mínima, em pixels, para considerar um componente na máscara. |
+| `--fracao-min` | `0.3` | Fração mínima da mediana das áreas dos componentes usada na filtragem. |
+| `--mostrar` | desativado | Abre uma janela com o painel de processamento de cada imagem. |
+
+O parâmetro `--espacamento` influencia os valores de área em metros quadrados. Uma informação incorreta pode alterar essas estimativas; a porcentagem calculada a partir das áreas em pixels não depende da conversão para metros.
 
 ## Saídas
 
-Em `resultados/`:
+Os resultados são salvos no diretório `resultados/`:
 
-- `<nome>_gaps.png`: foto original com os gaps desenhados como **linhas vermelhas** sobre a linha de plantio, e uma faixa abaixo com o resumo.
-- `<nome>_painel.png`: painel com as etapas (linhas detectadas, máscara de vegetação e resultado final).
-- `resumo.csv`: uma linha por imagem, com número de linhas, plantas, gaps, área perdida, área cultivada e porcentagem perdida.
+- **`<nome>_gaps.png`:** imagem original com os possíveis gaps destacados em vermelho e um resumo do processamento.
+- **`<nome>_painel.png`:** painel com etapas do processamento e resultado.
+- **`resumo.csv`:** resumo por imagem, com informações como quantidade de linhas, componentes associados, gaps e estimativas de área.
 
-O resumo também é impresso no terminal. Exemplo (espaçamento de 0,5 m):
+As informações principais também são exibidas no terminal durante a execução.
 
-```text
-[OK] foto.png
-     Gaps: 22   |   Linhas: 3   |   Plantas: 34
-     Área perdida: 4.72 m²  (67.2% da área cultivada de 7.03 m²)
-```
+## Exemplo de resultado
 
-![Exemplo de resultado](resultados/exemplo_gaps.png)
+A imagem abaixo mostra um exemplo de saída do AgroGap. Os trechos destacados em vermelho representam os espaços classificados pelo sistema como possíveis falhas de plantio.
 
----
-
-## Resultados
-
-### Validação em imagem real anotada
-
-Em uma foto real de lavoura em estágio inicial, com 3 linhas e plantas esparsas, os gaps foram marcados manualmente (gabarito) e comparados ao resultado do sistema:
-
-| Métrica | Valor |
-|---|---|
-| Gaps do gabarito encontrados | **19 de 19** (cobertura ≥ 50% do trecho marcado) |
-| Gaps detectados além do gabarito | 3 (dois em pontas de linha e um quase no limite do critério) |
-
-O critério de gap foi definido a partir dessa análise: todos os vazios marcados no gabarito tinham espaço livre ≥ ~2 larguras de planta, e todos os não marcados tinham menos que isso.
-
----
+![Exemplo de resultado do AgroGap](resultados/exemplo_gaps.png)
 
 ## Limitações
 
-- **Plantas que se tocam** viram um único componente. O sistema as marca como possível fusão, mas não as separa.
-- **Linhas retas e paralelas:** a estimativa de inclinação assume esse formato. Plantio em curvas de nível ou em arco não é tratado.
-- **Linha inteira sem plantas:** como as linhas são encontradas a partir das plantas, uma linha totalmente falha não é detectada.
-- **Mato e ervas daninhas verdes** têm a mesma assinatura de cor das plantas. Parte é descartada por estar longe das linhas, mas mato sobre a linha de plantio pode esconder uma falha.
-- **Estágio da cultura:** em plantas já grandes, com a copa fechada, as linhas e as plantas deixam de ser distinguíveis.
-- **Iluminação e sombras:** sombras intensas e solo esverdeado podem afetar o índice ExG e o limiar de Otsu. O Otsu também assume que a foto contém solo e vegetação.
-- **Escala aproximada:** a conversão para metros assume foto ortogonal (vista de cima) e depende do espaçamento real informado, que pode variar de um plantio para outro.
-- **Margens da foto:** o sistema supõe que a linha continua até a borda da imagem. Se a linha realmente termina no meio da foto (fim do talhão), o trecho final será contado como falha.
-- **Critério de gap baseado na largura da planta:** pressupõe que o espaço normal entre plantas boas é menor que 2 larguras de planta. Em culturas plantadas com grande espaçamento, é preciso aumentar `--k-vazio`.
-
----
+- **Componentes conectados não equivalem necessariamente a plantas individuais:** plantas próximas ou que se tocam podem ser agrupadas em um único componente.
+- **Linhas predominantemente retas:** a estimativa de orientação considera linhas aproximadamente retas e paralelas. Plantios em curvas podem prejudicar a identificação.
+- **Linhas completamente sem vegetação:** como a identificação das linhas depende da máscara de vegetação, uma linha inteira sem componentes pode não ser encontrada.
+- **Vegetação espontânea:** ervas daninhas também podem apresentar características de cor semelhantes às plantas cultivadas e interferir na segmentação.
+- **Estágio da cultura:** quando as copas crescem e se sobrepõem, pode ficar mais difícil distinguir plantas e linhas.
+- **Iluminação e sombras:** variações intensas de iluminação, sombras e solo esverdeado podem afetar o ExG e a limiarização de Otsu.
+- **Estimativa de escala e área:** os valores em metros dependem do espaçamento real informado e da hipótese de uma imagem aproximadamente ortogonal. Não substituem medições georreferenciadas.
+- **Margens da imagem:** os espaços entre a margem da foto e a primeira ou última planta também são avaliados. Se a linha terminar naturalmente dentro da imagem, esse espaço pode ser classificado como gap.
+- **Limiar de detecção:** o parâmetro `--k-vazio` influencia a quantidade de espaços classificados. O valor padrão pode precisar de ajuste conforme a cultura, o estágio e as condições da imagem.
 
 ## Melhorias futuras
 
-- Separar plantas fundidas (transformada de distância, divisão pela área típica).
-- Linhas curvas, com ajuste por segmentos ou por curvas.
-- Detectar linhas inteiras ausentes usando o espaçamento regular entre linhas vizinhas.
-- Detecção de plantas com aprendizado profundo (por exemplo, YOLO), mantendo a lógica de linhas e gaps.
-- Trabalhar com ortomosaicos georreferenciados, para obter a área em hectares sem depender do espaçamento informado.
-- Estimar automaticamente o estágio da cultura e a densidade esperada de plantas.
+- Separar componentes que representam mais de uma planta.
+- Melhorar a identificação de linhas curvas ou com variação de direção.
+- Investigar estratégias para identificar linhas inteiras ausentes.
+- Avaliar o uso de modelos de aprendizado profundo para auxiliar a identificação de plantas.
+- Trabalhar com ortomosaicos georreferenciados para estimativas de área mais precisas.
+- Considerar características da cultura e do estágio de desenvolvimento na definição dos critérios de detecção.
 
----
-
-## Autores
+## Autores e apresentação
 
 - César Oliveira
 - Eduarda Campos
 
-Vídeo de apresentação: (https://drive.google.com/file/d/1iMDAe6V7X3L5779osz6BNEa-l9jprBn6/view?usp=drive_link)
+[Vídeo de apresentação do projeto](https://drive.google.com/file/d/1iMDAe6V7X3L5779osz6BNEa-l9jprBn6/view?usp=drive_link)
