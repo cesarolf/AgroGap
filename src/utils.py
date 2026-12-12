@@ -29,7 +29,6 @@ def redimensionar_imagem(img, largura_max=1600):
 
     fator = largura_max / largura
     nova_dim = (largura_max, int(altura * fator))
-    # INTER_AREA é a interpolação recomendada para reduzir imagens
     return cv2.resize(img, nova_dim, interpolation=cv2.INTER_AREA), fator
 
 
@@ -71,7 +70,6 @@ def plotar_paineis(imagens, titulos, caminho_saida=None, mostrar=True, colunas=N
         eixo.set_title(titulo)
         eixo.axis("off")
 
-    # Esconde eixos sobrando, se houver
     for eixo in eixos[n:]:
         eixo.axis("off")
 
