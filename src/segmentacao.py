@@ -1,16 +1,13 @@
 """
+segmentacao.py - Etapa A do AgroGap: segmentação da vegetação.
+ 
 Pipeline:
     imagem BGR -> ExG (Excess Green) -> blur -> limiarização -> limpeza morfológica
     -> máscara binária (255 = planta, 0 = solo)
- 
-Executar a partir da raiz do projeto:
-    python src/segmentacao.py
 """
  
 import cv2
 import numpy as np
- 
-from utils import plotar_paineis, redimensionar_imagem, salvar_imagem
  
  
 def calcular_exg(img):
@@ -38,32 +35,17 @@ def calcular_exg(img):
     return exg_norm.astype(np.uint8)
  
  
-def limiarizar(exg, metodo="otsu", kernel_blur=5, bloco_adaptativo=51, c_adaptativo=-5):
+def limiarizar(exg, kernel_blur=5):
     """
-    Converte o ExG em máscara binária.
- 
-    metodo="otsu": escolhe automaticamente o limiar global que melhor separa
-                   os dois grupos (planta x solo) pelo histograma.
-    metodo="adaptativo": limiar calculado por vizinhança local; pode funcionar
-                   melhor com iluminação desigual, mas costuma gerar mais ruído.
- 
-    O blur gaussiano antes da limiarização suaviza ruído de pixel isolado.
+    Converte o ExG em máscara binária: blur gaussiano (suaviza ruído de pixel
+    isolado) e limiar de Otsu, que escolhe automaticamente o limiar global que
+    melhor separa os dois grupos (planta x solo) pelo histograma.
     """
     if kernel_blur % 2 == 0:
         raise ValueError("kernel_blur deve ser ímpar")
  
     suave = cv2.GaussianBlur(exg, (kernel_blur, kernel_blur), 0)
- 
-    if metodo == "otsu":
-        _, mascara = cv2.threshold(suave, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    elif metodo == "adaptativo":
-        mascara = cv2.adaptiveThreshold(
-            suave, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY,
-            bloco_adaptativo, c_adaptativo,
-        )
-    else:
-        raise ValueError("metodo deve ser 'otsu' ou 'adaptativo'")
- 
+    _, mascara = cv2.threshold(suave, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     return mascara
  
  
@@ -113,7 +95,7 @@ def limpar_mascara(mascara, kernel_abertura=5, kernel_fechamento=5, area_min=60,
     return mascara
  
  
-def segmentar(img, metodo="otsu", kernel_abertura=5, kernel_fechamento=5, area_min=60,
+def segmentar(img, kernel_abertura=5, kernel_fechamento=5, area_min=60,
               fracao_mediana=0.3, retornar_etapas=False):
     """
     Pipeline completo de segmentação.
@@ -123,7 +105,7 @@ def segmentar(img, metodo="otsu", kernel_abertura=5, kernel_fechamento=5, area_m
     para visualização/depuração.
     """
     exg = calcular_exg(img)
-    mascara_bruta = limiarizar(exg, metodo=metodo)
+    mascara_bruta = limiarizar(exg)
     mascara_limpa = limpar_mascara(mascara_bruta, kernel_abertura, kernel_fechamento,
                                    area_min, fracao_mediana)
  
@@ -132,28 +114,3 @@ def segmentar(img, metodo="otsu", kernel_abertura=5, kernel_fechamento=5, area_m
     return mascara_limpa
  
  
-if __name__ == "__main__":
-    # Por enquanto, escolhe-se a imagem manualmente aqui.
-    imagem = "dados/foto.jpeg"
-    img = cv2.imread(imagem)
- 
-    if img is None:
-        raise FileNotFoundError(f"Não foi possível ler a imagem: {imagem}")
- 
-    # Padroniza o tamanho para os parâmetros se comportarem de forma consistente
-    img, _ = redimensionar_imagem(img, largura_max=1600)
- 
-    mascara, exg, mascara_bruta = segmentar(img, retornar_etapas=True)
- 
-    # Percentual de cobertura vegetal (útil para conferir se faz sentido)
-    cobertura = 100 * np.count_nonzero(mascara) / mascara.size
-    print(f"Cobertura de vegetação: {cobertura:.1f}%")
- 
-    # Painel de 4 imagens para conferir visualmente cada etapa
-    plotar_paineis(
-        [img, exg, mascara_bruta, mascara],
-        ["Original", "ExG", "Máscara bruta (Otsu)", "Máscara limpa"],
-        caminho_saida="resultados/segmentacao_painel.png",
-        mostrar=True,
-    )
-    salvar_imagem(mascara, "resultados/mascara_vegetacao.png")
