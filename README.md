@@ -267,7 +267,7 @@ A imagem abaixo mostra um exemplo de saída do AgroGap. Os trechos destacados em
 
 ## Autores e apresentação
 
-- César Oliveira
-- Eduarda Campos
+- César Oliveira [@cesarolf](https://github.com/cesarolf)
+- Eduarda Campos [@eduardaccampos](https://github.com/eduardaccampos)
 
 [Vídeo de apresentação do projeto](https://drive.google.com/file/d/1iMDAe6V7X3L5779osz6BNEa-l9jprBn6/view?usp=drive_link)
